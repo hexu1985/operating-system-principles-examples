@@ -72,8 +72,13 @@ done
 # ============================================================
 # 4. 克隆 EDK II 仓库（指定 edk2-stable202208 tag）
 # ============================================================
+# https://gitee.com/mirrors/edk2.git
 git clone --branch edk2-stable202208 --depth 1 \
   https://github.com/tianocore/edk2.git "$HOME/edk2"
+old_pwd="$PWD"
+cd "$HOME/edk2"
+git submodule update --init --recursive
+cd $old_pwd
 
 # ============================================================
 # 5. 编译 EDK II BaseTools
@@ -89,29 +94,3 @@ wget -O /tmp/x86_64-elf.tar.gz \
 tar -xzf /tmp/x86_64-elf.tar.gz -C "$HOME/osbook/devenv"
 rm -f /tmp/x86_64-elf.tar.gz
 
-# ============================================================
-# 7. 根据 WSL 版本配置 DISPLAY（写进 ~/.profile）
-# ============================================================
-# 判断条件：当前 shell 没有 DISPLAY，并且环境里存在 WSLENV 或 WSL_INTEROP
-if [ -z "${DISPLAY:-}" ]; then
-    if [ -n "${WSLENV:-}" ] && [ -z "${WSL_INTEROP:-}" ]; then
-        # WSL1 情况
-        if grep -q '^export DISPLAY=' "$HOME/.profile"; then
-            sed -i 's|^export DISPLAY=.*|export DISPLAY=:0|' "$HOME/.profile"
-        else
-            echo 'export DISPLAY=:0' >> "$HOME/.profile"
-        fi
-    elif [ -n "${WSL_INTEROP:-}" ]; then
-        # WSL2 情况
-        DISPLAY_VAL='$(awk '"'"'/nameserver / {print $2; exit}'"'"' /etc/resolv.conf 2>/dev/null):0'
-        if grep -q '^export DISPLAY=' "$HOME/.profile"; then
-            # 用转义后的字符串替换，保留 $() 让每次登录时动态解析
-            sed -i "s|^export DISPLAY=.*|export DISPLAY=${DISPLAY_VAL}|" "$HOME/.profile"
-        else
-            echo "export DISPLAY=${DISPLAY_VAL}" >> "$HOME/.profile"
-        fi
-    fi
-fi
-
-# 使配置立即生效
-source "$HOME/.profile" 2>/dev/null || true

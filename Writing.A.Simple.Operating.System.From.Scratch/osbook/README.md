@@ -21,10 +21,12 @@ MikanOS 的构建步骤大致分为以下 4 个阶段。
 
 首先安装 Git，然后下载 mikanos-build 仓库。
 
-    $ sudo apt update
-    $ sudo apt install git
-    $ cd $HOME
-    $ git clone https://github.com/uchan-nos/mikanos-build.git osbook
+```bash
+$ sudo apt update
+$ sudo apt install git
+$ cd $HOME
+$ git clone https://github.com/uchan-nos/mikanos-build.git osbook
+```
 
 mikanos-build 最新版支持 Ubuntu 22.04。但是已发现使用引入的 lld-14 会因链接地址偏移导致 OS 及应用程序误动作。
 - [day03a 之后无法进行到内核启动 · Issue #134](https://github.com/uchan-nos/os-from-zero/issues/134)
@@ -32,8 +34,10 @@ mikanos-build 最新版支持 Ubuntu 22.04。但是已发现使用引入的 lld-
 
 如需使用 lld-7，请使用 Ubuntu 18.04 或 20.04。面向 Ubuntu 18.04 及 20.04，请执行以下命令使用旧版 mikanos-build。
 
-    $ cd osbook
-    $ git checkout 8d4882122ec548ef680b6b5a2ae841a0fd4d07a1
+```bash
+$ cd osbook
+$ git checkout 8d4882122ec548ef680b6b5a2ae841a0fd4d07a1
+```
 
 ### 导入开发工具
 
@@ -43,15 +47,25 @@ mikanos-build 最新版支持 Ubuntu 22.04。但是已发现使用引入的 lld-
 
 注意）ansible_provision.yml 会将 LLVM7 设为默认。这是通过 Ubuntu 的 alternatives 机制，在 /usr/bin 下创建链接来实现的。
 
-    $ sudo apt install ansible
-    $ cd $HOME/osbook/devenv
-    $ ansible-playbook -K -i ansible_inventory ansible_provision.yml
+```bash
+$ sudo apt install ansible
+$ cd $HOME/osbook/devenv
+$ ansible-playbook -K -i ansible_inventory ansible_provision.yml
+```
+
+或者不依赖ansible，直接执行ansible_provision.sh
+```bash
+$ cd $HOME/osbook/devenv
+$ bash ansible_provision.sh
+```
 
 如果安装配置顺利，应当会安装 `iasl` 命令，并生成 `$HOME/edk2` 目录。
 如果没有这些，则说明安装配置失败。
 
-    $ iasl -v
-    $ ls $HOME/edk2
+```bash
+$ iasl -v
+$ ls $HOME/edk2
+```
 
 在 WSL 上的 Ubuntu 中执行上述命令时，可能会在 `$HOME/.profile` 中追加 `DISPLAY` 环境变量的设置。
 要使该设置生效，需要重启终端或执行以下命令。

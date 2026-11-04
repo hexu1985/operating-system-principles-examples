@@ -4,3 +4,5 @@
 - [操作系统导论](Operating.Systems.Three.Easy.Pieces)
 - [计算机是如何工作的](How.Computers.Really.Work)
 - [深入理解Linux进程与内存](Deep.Linux.Process.Memory)
+- [从零自制操作系统](Writing.A.Simple.Operating.System.From.Scratch)
+

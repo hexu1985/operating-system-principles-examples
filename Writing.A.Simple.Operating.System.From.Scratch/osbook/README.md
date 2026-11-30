@@ -67,11 +67,6 @@ $ iasl -v
 $ ls $HOME/edk2
 ```
 
-在 WSL 上的 Ubuntu 中执行上述命令时，可能会在 `$HOME/.profile` 中追加 `DISPLAY` 环境变量的设置。
-要使该设置生效，需要重启终端或执行以下命令。
-
-    $ source $HOME/.profile
-
 ### 关于标准库的许可证
 
 此外，上述 `ansible-playbook` 命令会将已构建的标准库下载到 `$HOME/osbook/devenv/x86_64-elf`。

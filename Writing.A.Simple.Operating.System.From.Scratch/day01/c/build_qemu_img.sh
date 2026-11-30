@@ -6,5 +6,5 @@ mkdir -p mnt
 sudo mount -o loop disk.img mnt
 sudo mkdir -p mnt/EFI/BOOT
 sudo cp hello.efi mnt/EFI/BOOT/BOOTX64.EFI
-sleep 3
+sleep 1
 sudo umount mnt

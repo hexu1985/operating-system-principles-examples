@@ -129,9 +129,13 @@ EFI_STATUS EFIAPI UefiMain(
   OpenRootDir(image_handle, &root_dir);
 
   EFI_FILE_PROTOCOL* memmap_file;
-  root_dir->Open(
+  EFI_STATUS status = root_dir->Open(
       root_dir, &memmap_file, L"\\memmap",
       EFI_FILE_MODE_READ | EFI_FILE_MODE_WRITE | EFI_FILE_MODE_CREATE, 0);
+  if (EFI_ERROR(status)) {
+    Print(L"Open failed: %r\n", status);
+    while (1);
+  }
 
   SaveMemoryMap(&memmap, memmap_file);
   memmap_file->Close(memmap_file);

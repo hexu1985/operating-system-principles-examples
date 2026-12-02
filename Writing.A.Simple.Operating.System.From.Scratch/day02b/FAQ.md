@@ -1,66 +1,46 @@
 
-### build报错
+`Open` 没问题但文件不出现，说明问题不在你的代码逻辑，而在于 **QEMU 的 `fat:rw`（VVFAT）写回机制本身并不可靠**。它是一个长期处于 beta 状态的功能，存在已知的写入丢失或不同步问题。
 
-```bash
-$ build -p MikanLoaderPkg/MikanLoaderPkg.dsc -b DEBUG -a X64 -t CLANG38
-Build environment: Linux-6.8.0-149-generic-x86_64-with-glibc2.35
-Build start time: 15:48:59, Nov.30 2026
+### 根因：VVFAT 的写回是“尽力而为”，不是实时保证
 
-WORKSPACE        = /home/hexu/edk2
-EDK_TOOLS_PATH   = /home/hexu/edk2/BaseTools
-CONF_PATH        = /home/hexu/edk2/Conf
-PYTHON_COMMAND   = /usr/bin/python3
+QEMU 的 `fat:rw:` 依赖于 VVFAT 驱动来模拟 FAT 磁盘并尝试把客户机的块级写入“翻译”回宿主机文件。这个过程的复杂性在于，客户机（你的 UEFI 环境）并不知道底层是 VVFAT，它只是按标准 FAT 协议写数据块。VVFAT 需要事后推断哪些块对应哪个文件，这很容易出错。
 
+有多个实际案例报告了与你完全相同的现象：
+- 在 QEMU 中使用 `fat:rw:` 启动 ReactOS，**客户机内能成功创建和看到文件，但宿主机目录下就是没有**，最终被归因于 QEMU 的已知限制（例如不支持带空格的文件名，或写入被静默丢弃）。
+- 另有报告指出，即使文件出现在宿主机上，**内容也可能是错误的**（例如超过 511 字节的文件被读回全零），而且客户机侧不会收到任何错误提示。
 
-Processing meta-data .
-Architecture(s)  = X64
-Build target     = DEBUG
-Toolchain        = CLANG38
+换句话说，你的 `Loader.efi` 可能确实“成功”写入了数据，但 VVFAT 在把数据刷回宿主机的 `esp/` 目录时失败了，或者根本没有触发写回。
 
-Active Platform          = /home/hexu/edk2/MikanLoaderPkg/MikanLoaderPkg.dsc
+### 如何绕过这个问题
 
+既然 VVFAT 不可靠，就不应该依赖它来获取输出。改用 **真实的磁盘镜像** 是更稳妥的做法。
 
-build.py...
-/home/hexu/edk2/MikanLoaderPkg/MikanLoaderPkg.dsc(...): error 4000: Instance of library class [RegisterFilterLib] is not found
-	in [/home/hexu/edk2/MdePkg/Library/BaseLib/BaseLib.inf] [X64]
-	consumed by module [/home/hexu/edk2/MikanLoaderPkg/Loader.inf]
- 
+**推荐方案：制作一个 FAT 镜像文件，用完后挂载查看**
 
-- Failed -
-Build end time: 15:48:59, Nov.30 2026
-Build total time: 00:00:00
-```
+1.  **创建一个 FAT 镜像**（例如 64MB），把 `Loader.efi` 放进去。
+    ```bash
+    dd if=/dev/zero of=disk.img bs=1M count=64
+    mkfs.vfat disk.img
+    mkdir -p mnt
+    sudo mount -o loop disk.img mnt
+    sudo mkdir -p mnt/EFI/BOOT
+    sudo cp ${output_efi} mnt/EFI/BOOT/BOOTX64.EFI
+    sudo umount mnt
+    ```
+2.  **用这个镜像启动 QEMU**（去掉 `fat:rw:esp`，换成 `file=disk.img`）。
+    ```bash
+    qemu-system-x86_64 \
+        -drive if=pflash,format=raw,readonly=on,file=$OVMF_DIR/OVMF_CODE.fd \
+        -drive if=pflash,format=raw,file=$OVMF_DIR/OVMF_VARS.fd \
+        -drive format=raw,file=disk.img
+    ```
+3.  **运行结束后挂载镜像查看 `memmap`**。
+    ```bash
+    sudo mount -o loop disk.img mnt
+    cat mnt/memmap
+    sudo umount mnt
+    ```
 
----
+这样，你的 `Loader.efi` 写入的是标准的 FAT 块设备，`memmap` 文件会被真实地保存在 `disk.img` 内部，挂载后就能可靠地看到。
 
-这个错误是因为你使用的 EDK2 源码版本较新，而 `MikanLoaderPkg.dsc` 文件是基于旧版 EDK2 编写的，缺少了新版 EDK2 强制要求声明的 `RegisterFilterLib` 库实例。最直接的解决方法是**在你的 `.dsc` 文件中手动添加这个库的映射**。
-
-### 解决方法：修改 `MikanLoaderPkg.dsc`
-
-打开你的 `MikanLoaderPkg/MikanLoaderPkg.dsc` 文件，找到 `[LibraryClasses]` 这一节，在已有库列表的末尾添加一行：
-
-```ini
-[LibraryClasses]
-  # ... 你原有的其他库 ...
-  RegisterFilterLib|MdePkg/Library/RegisterFilterLibNull/RegisterFilterLibNull.inf
-```
-
-保存文件后，重新执行原来的 `build` 命令即可。
-
-### 为什么这样做有效
-
-`RegisterFilterLib` 是 EDK2 后续版本引入的一个基础库，`BaseLib` 等核心库需要依赖它。你的 `MikanLoaderPkg.dsc` 没有指定它的具体实现，导致构建系统在解析依赖时找不到对应的库实例，从而报错。
-
-添加的 `RegisterFilterLibNull` 是一个空实现，它不会改变程序原有的行为，只是满足构建系统的依赖检查要求。这个问题在 MikanOS 的构建过程中很常见，社区中的标准修复方式就是手动补充这行配置。
-
-编译成功输入如下：
-```
-cp -p -f /home/hexu/edk2/Build/MikanLoaderX64/DEBUG_CLANG38/X64/MikanLoaderPkg/Loader/DEBUG/Loader.dll /home/hexu/edk2/Build/MikanLoaderX64/DEBUG_CLANG38/X64/MikanLoaderPkg/Loader/DEBUG/Loader.debug
-objcopy --strip-unneeded -R .eh_frame /home/hexu/edk2/Build/MikanLoaderX64/DEBUG_CLANG38/X64/MikanLoaderPkg/Loader/DEBUG/Loader.dll
-objcopy --add-gnu-debuglink=/home/hexu/edk2/Build/MikanLoaderX64/DEBUG_CLANG38/X64/MikanLoaderPkg/Loader/DEBUG/Loader.debug /home/hexu/edk2/Build/MikanLoaderX64/DEBUG_CLANG38/X64/MikanLoaderPkg/Loader/DEBUG/Loader.dll
-cp -p -f /home/hexu/edk2/Build/MikanLoaderX64/DEBUG_CLANG38/X64/MikanLoaderPkg/Loader/DEBUG/Loader.debug /home/hexu/edk2/Build/MikanLoaderX64/DEBUG_CLANG38/X64/Loader.debug
-"GenFw" -e UEFI_APPLICATION -o /home/hexu/edk2/Build/MikanLoaderX64/DEBUG_CLANG38/X64/MikanLoaderPkg/Loader/OUTPUT/Loader.efi /home/hexu/edk2/Build/MikanLoaderX64/DEBUG_CLANG38/X64/MikanLoaderPkg/Loader/DEBUG/Loader.dll
-cp -p -f /home/hexu/edk2/Build/MikanLoaderX64/DEBUG_CLANG38/X64/MikanLoaderPkg/Loader/OUTPUT/Loader.efi /home/hexu/edk2/Build/MikanLoaderX64/DEBUG_CLANG38/X64/MikanLoaderPkg/Loader/DEBUG
-cp -p -f /home/hexu/edk2/Build/MikanLoaderX64/DEBUG_CLANG38/X64/MikanLoaderPkg/Loader/OUTPUT/Loader.efi /home/hexu/edk2/Build/MikanLoaderX64/DEBUG_CLANG38/X64/Loader.efi
-cp -p -f /home/hexu/edk2/Build/MikanLoaderX64/DEBUG_CLANG38/X64/MikanLoaderPkg/Loader/DEBUG/*.map /home/hexu/edk2/Build/MikanLoaderX64/DEBUG_CLANG38/X64/MikanLoaderPkg/Loader/OUTPUT
-```
+另外，如果你在代码里给 `root_dir->Open` 加了错误打印但没有输出，这进一步说明文件系统层面的“打开/创建”在客户机看来是成功的，问题纯粹出在 QEMU 向宿主机同步这一步。换成镜像文件后，这个不确定性就消除了。
